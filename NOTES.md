@@ -2,12 +2,13 @@
 
 ## Le binôme
 
+## Le binôme
+
 | | Nom et prénom | Numéro d'étudiant | Identifiant GitHub ou GitLab |
 |---|---|---|---|
-| Étudiant A | RAZANAMPARANY Aina Maharisoa| ETU 4948 | |
-| Étudiant B | | ETU | |
-
-Adresse du dépôt public : 
+| Étudiant A | RAZANAMPARANY Aina Maharisoa | ETU004948 | razanamparany535-cpu |
+| Étudiant B | RAVAKINIAINA Landry | ETU004890 | landryx119 |
+Adresse du dépôt public : https://github.com/razanamparany535-cpu/cantine-S3-Aina-Landry
 
 ---
 
@@ -77,10 +78,11 @@ Pour l'arrondi à la centaine supérieure, les résultats à obtenir sont : 4 95
 Cherchez une méthode avec `intdiv` ou avec `%` (le reste de la division), puis vérifiez-la sur ces trois valeurs.
 
 ---
-
 ## Nos décisions
 
-(Écrivez ici les choix du binôme : où se trouve chaque règle, pourquoi, les difficultés.)
+- **R1 à R4 dans `src/CantineModele.php`** : on a mis toute la validation (`valider_et_preparer_reservation`) et le calcul des couverts (`couverts_reserves_jour`) au même endroit pour garder les routes de `public/index.php` simples.
+- **Typage strict et requêtes préparées** : `declare(strict_types=1);` et `PDO::prepare` pour éviter les conversions silencieuses et les injections SQL.
+- **Difficultés** : vérifier qu'une date comme `2026-02-30` n'existe pas vraiment, et ne pas compter les réservations annulées dans R4.
 
 ---
 
@@ -88,12 +90,14 @@ Cherchez une méthode avec `intdiv` ou avec `%` (le reste de la division), puis 
 
 ### Niveau 1
 
-1. 
-2. 
-3. 
+1. **Pourquoi ne pas compter seulement sur les contrôles du navigateur ?**  
+   On peut facilement contourner le HTML (inspecter la page ou envoyer une requête directe), et les champs sont en texte libre. Le PHP vérifie donc tout avant d'enregistrer.
+2. **Où est appliquée la règle sur les réservations annulées, et que verrait Mme Hanta si on l'oubliait ?**  
+   C'est dans `couverts_reserves_jour()` avec `statut = 'confirmee'`. Sans ça, les réservations annulées bloquent des places et Mme Hanta a des refus R4 faux (comme `N1-22`).
+3. **Pourquoi un ordre fixe des règles + exemple ?**  
+   Pour avoir un seul message clair et toujours le même résultat. Exemple : nom vide (`R1`) + date `2026-02-30` (`R2`) → seul `R1 : ...` s'affiche.
 
 ### Niveau 2
-
 1. 
 2. 
-3. 
+3.
