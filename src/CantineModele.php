@@ -197,4 +197,72 @@ function creer_reservation(PDO $db, array $input): array
         'montant' => $montant,
         'message' => 'Réservation enregistrée (montant : ' . $montant . ' Ar).',
     ];
+    // R8 : fanafoanana reservation + calcul ana  remboursement (tsy fafana ny ligne)
+    function annuler_reservation(PDO $db, int $id, string $dateJour): array
+    {
+        // verifier date_jour (format AAAA-MM-JJ)
+        $jour = analyser_date_iso(trim($dateJour));
+        if ($jour === null) {
+            return ['ok' => false, 'erreur' => 'R8 : date du jour invalide (format attendu AAAA-MM-JJ).'];
+        }
+
+        // mitady reservation (requete preparee)
+        $stmt = $db->prepare('SELECT id, date_debut, montant, statut FROM reservations WHERE id = :id');
+        $stmt->execute([':id' => $id]);
+        $resa = $stmt->fetch(PDO::FETCH_ASSOC);
+
+        if ($resa === false) {
+            return ['ok' => false, 'erreur' => 'R8 : réservation inconnue.'];
+        }
+
+        if ($resa['statut'] === 'annulee') {
+            return ['ok' => false, 'erreur' => 'R8 : cette réservation est déjà annulée.'];
+        }
+
+        $debut = analyser_date_iso((string) $resa['date_debut']);
+        if ($debut === null) {
+            return ['ok' => false, 'erreur' => 'R8 : date de début invalide sur la réservation.'];
+        }
+
+        // ecart en jours entre date_jour et date_debut (negatif raha efa nanomboka)
+        $ecart = (int) $jour->diff($debut)->format('%r%a');
+        if ($ecart < 0) {
+            return ['ok' => false, 'erreur' => 'R8 : impossible d\'annuler une réservation déjà commencée.'];
+        }
+
+        // paliers de remboursement (entiers fotsiny)
+        $pourcentage = 0;
+        if ($ecart >= 7) {
+            $pourcentage = 100;
+        } elseif ($ecart >= 3) {
+            $pourcentage = 50;
+        }
+
+        $montant = (int) $resa['montant'];
+        $remboursement = intdiv($montant * $pourcentage, 100);
+        $dateAnnulation = $jour->format('Y-m-d');
+
+        // UPDATE fotsiny : tazomina ny montant, tsy fafana ny ligne
+        $upd = $db->prepare(
+            'UPDATE reservations
+         SET statut = :statut,
+             date_annulation = :date_annulation,
+             remboursement = :remboursement
+         WHERE id = :id'
+        );
+        $upd->execute([
+            ':statut' => 'annulee',
+            ':date_annulation' => $dateAnnulation,
+            ':remboursement' => $remboursement,
+            ':id' => $id,
+        ]);
+
+        return [
+            'ok' => true,
+            'id' => $id,
+            'pourcentage' => $pourcentage,
+            'remboursement' => $remboursement,
+            'message' => "Réservation annulée (remboursement : {$remboursement} Ar, {$pourcentage} %). ",
+        ];
+    }
 }
