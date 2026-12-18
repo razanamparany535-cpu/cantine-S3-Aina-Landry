@@ -4,12 +4,22 @@ declare(strict_types=1);
 
 require __DIR__ . '/../vendor/autoload.php';
 
+use App\Annulation;
 use App\Database;
 use App\Dates;
 use App\Disponibilite;
+use App\Tarification;
 use App\Validation;
 
 Flight::set('flight.views.path', __DIR__ . '/../views');
+
+/**
+ * Formate un montant entier en Ariary avec espaces de milliers (sans flottant).
+ */
+function formaterAr(int $montant): string
+{
+    return preg_replace('/\B(?=(\d{3})+(?!\d))/', ' ', (string) $montant) . ' Ar';
+}
 
 /**
  * Réaffiche la page unique (même variables que la route GET /).
@@ -43,7 +53,7 @@ Flight::route('GET /', function () {
     ]);
 });
 
-// T1 : enregistrer une réservation après contrôle des règles R1, R2, R3, R4 (dans cet ordre).
+// T1 + T5 : enregistrer une réservation après contrôle R1→R4, avec calcul du montant R5→R7.
 Flight::route('POST /reserver', function () {
     $pdo = Database::connexion();
     $donnees = Flight::request()->data->getData();
@@ -81,10 +91,17 @@ Flight::route('POST /reserver', function () {
         return;
     }
 
-    // Tout est correct : enregistrement (requête préparée). Le montant reste à 0 jusqu'au niveau 2.
+    // T5 : récupérer le prix du couvert pour le menu validé, puis calculer le montant (R5, R6, R7).
+    $requetePrix = $pdo->prepare('SELECT prix FROM menus WHERE code = :code');
+    $requetePrix->execute([':code' => $saisie['menu']]);
+    $prixCouvert = (int) $requetePrix->fetchColumn();
+
+    $montant = Tarification::montant($prixCouvert, $couverts, $debut, $fin, $dateJour);
+
+    // Tout est correct : enregistrement (requête préparée) avec le montant calculé.
     $requete = $pdo->prepare(
         "INSERT INTO reservations (client, menu, couverts, date_debut, date_fin, montant, statut, date_reservation)
-         VALUES (:client, :menu, :couverts, :debut, :fin, 0, 'confirmee', :jour)"
+         VALUES (:client, :menu, :couverts, :debut, :fin, :montant, 'confirmee', :jour)"
     );
     $requete->execute([
         ':client' => trim($saisie['client']),
@@ -92,15 +109,39 @@ Flight::route('POST /reserver', function () {
         ':couverts' => $couverts,
         ':debut' => $debut->format('Y-m-d'),
         ':fin' => $fin->format('Y-m-d'),
+        ':montant' => $montant,
         ':jour' => $dateJour->format('Y-m-d'),
     ]);
 
     $message = 'Réservation n° ' . $pdo->lastInsertId() . ' enregistrée pour ' . trim($saisie['client'])
-        . ' : ' . $couverts . ' couverts par jour du ' . $debut->format('Y-m-d') . ' au ' . $fin->format('Y-m-d') . '.';
+        . ' : ' . $couverts . ' couverts par jour du ' . $debut->format('Y-m-d')
+        . ' au ' . $fin->format('Y-m-d') . ' — montant : ' . formaterAr($montant) . '.';
 
     afficherPage($pdo, $message, 'succes', [], $dateJour->format('Y-m-d'));
 });
 
-// Les routes du niveau 2 (POST /annuler/@id) viendront ici, avant Flight::start().
+// T6 : annulation avec remboursement (R8).
+Flight::route('POST /annuler/@id', function ($id) {
+    $pdo = Database::connexion();
+    $donnees = Flight::request()->data->getData();
+
+    $lire = static fn (string $cle): string => is_string($donnees[$cle] ?? null) ? $donnees[$cle] : '';
+    $dateJourTexte = trim($lire('date_jour'));
+
+    // La date du jour vient du formulaire (jamais de l'horloge serveur).
+    $dateJour = $dateJourTexte !== '' ? Dates::lire($dateJourTexte) : null;
+    if ($dateJour === null) {
+        afficherPage($pdo, 'R8 : la date du jour est invalide.', 'erreur', [], $dateJourTexte);
+        return;
+    }
+
+    $resultat = Annulation::annuler($pdo, (int) $id, $dateJour, $dateJour->format('Y-m-d'));
+
+    if ($resultat['ok']) {
+        afficherPage($pdo, $resultat['message'], 'succes', [], $dateJour->format('Y-m-d'));
+    } else {
+        afficherPage($pdo, $resultat['message'], 'erreur', [], $dateJour->format('Y-m-d'));
+    }
+});
 
 Flight::start();
