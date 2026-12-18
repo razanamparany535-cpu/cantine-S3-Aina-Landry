@@ -166,14 +166,14 @@ cantine-s3-<nom1>-<nom2>/
 ## 5. Niveau 2 — Calcul du prix & annulation
 
 ### T5 — Règles R5, R6 & R7 (`calculer_montant_reservation`)
-- [x] Écrire `calculer_montant_reservation(...)` **strictement en entiers** (`intdiv`), dans l'ordre exact :
+- [ ] Écrire `calculer_montant_reservation(...)` **strictement en entiers** (`intdiv`), dans l'ordre exact :
   1. `repas = couverts * nb_jours`, `base = repas * prix_couvert`.
   2. **R5** : si `ecart` entre `$dateJour` et `date_debut` est de **2 à 4 jours**, ajouter `intdiv(base * 10, 100)` (+10 %).
   3. **R6** : si `repas >= 100`, retirer `intdiv(montant * 10, 100)` (-10 % après majoration).
   4. **R7** : arrondir à la centaine **supérieure** : `intdiv($montant + 99, 100) * 100`.
-- [x] Brancher `calculer_montant_reservation` dans `creer_reservation` (remplacer `montant = 0`).
-- [x] Tester les cas **`N2-01` à `N2-09`** (notamment `N2-05` = `5 000 Ar` et `N2-09` = `467 800 Ar`).
-- [x] **Commit & Push** :
+- [ ] Brancher `calculer_montant_reservation` dans `creer_reservation` (remplacer `montant = 0`).
+- [ ] Tester les cas **`N2-01` à `N2-09`** (notamment `N2-05` = `5 000 Ar` et `N2-09` = `467 800 Ar`).
+- [ ] **Commit & Push** :
   ```bash
   git add src/CantineModele.php
   git commit -m "T5 : calcul montant R5-R7 en entiers"
@@ -199,9 +199,9 @@ cantine-s3-<nom1>-<nom2>/
 - [ ] **Journal** : noter T6, le hash et `N2-10` à `N2-19` dans `journal/journal-ETU004890.md`.
 
 ### T7 — Recette Niveau 2
-- [] Tester avec Aina l'intégration de `POST /annuler/@id` et l'affichage des montants / remboursements sur `views/accueil.php`.
-- [x] Répondre aux **3 questions de réflexion (Niveau 2)** dans `NOTES.md` (dont `0.1 + 0.2 == 0.3`).
-- [x] **Commit & Push** :
+- [ ] Tester avec Aina l'intégration de `POST /annuler/@id` et l'affichage des montants / remboursements sur `views/accueil.php`.
+- [ ] Répondre aux **3 questions de réflexion (Niveau 2)** dans `NOTES.md` (dont `0.1 + 0.2 == 0.3`).
+- [ ] **Commit & Push** :
   ```bash
   git add NOTES.md
   git commit -m "T7 : verification niveau 2 et reponses NOTES"
@@ -209,9 +209,9 @@ cantine-s3-<nom1>-<nom2>/
   ```
 
 ### T8 — Clôture & Push final (`niveau-2`)
-- [x] Vérifier sur GitHub/GitLab (en navigation privée si possible) qu'il n'y a **ni `vendor/`, ni `data/*.db`, ni mot de passe/token**.
-- [x] Finaliser `journal/journal-ETU004890.md` et `journal/journal-ia-ETU004890.md`.
-- [x] **Commit, Push final & Tag `niveau-2`** :
+- [ ] Vérifier sur GitHub/GitLab (en navigation privée si possible) qu'il n'y a **ni `vendor/`, ni `data/*.db`, ni mot de passe/token**.
+- [ ] Finaliser `journal/journal-ETU004890.md` et `journal/journal-ia-ETU004890.md`.
+- [ ] **Commit, Push final & Tag `niveau-2`** :
   ```bash
   git add journal/
   git commit -m "T8 : finalisation journaux et cloture niveau 2"
