@@ -98,6 +98,10 @@ Cherchez une méthode avec `intdiv` ou avec `%` (le reste de la division), puis 
    Pour avoir un seul message clair et toujours le même résultat. Exemple : nom vide (`R1`) + date `2026-02-30` (`R2`) → seul `R1 : ...` s'affiche.
 
 ### Niveau 2
-1. 
-2. 
-3.
+
+1. **Flottants (`0.1 + 0.2 == 0.3` faux) ?**  
+   Oui, faux en binaire ; on calcule en entiers (`intdiv`).
+2. **Ordre R5 → R6 → R7 ?**  
+   Pour garder un calcul déterministe et fidèle au barème (les paliers et troncatures changent le total).
+3. **Annulation : `UPDATE` au lieu de `DELETE` ?**  
+   Pour garder l'historique (`montant` intact, `date_annulation`, `remboursement`) et libérer les places via `statut = 'confirmee'`.
