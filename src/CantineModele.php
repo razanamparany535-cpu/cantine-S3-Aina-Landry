@@ -17,32 +17,6 @@ function lister_reservations(PDO $db): array
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
-// fonction insert anaty table reservation
-function creer_reservation(PDO $db, array $input): array
-{
-    $stmt = $db->prepare(
-        'INSERT INTO reservations (client, menu, couverts, date_debut, date_fin, montant, statut, date_reservation)
-         VALUES (:client, :menu, :couverts, :date_debut, :date_fin, 0, :statut, :date_reservation)'
-    );
-
-    $stmt->execute([
-        ':client' => trim((string) ($input['client'] ?? '')),
-        ':menu' => trim((string) ($input['menu'] ?? '')),
-        ':couverts' => (int) ($input['couverts'] ?? 0),
-        ':date_debut' => trim((string) ($input['date_debut'] ?? '')),
-        ':date_fin' => trim((string) ($input['date_fin'] ?? '')),
-        ':statut' => 'confirmee',
-        ':date_reservation' => trim((string) ($input['date_jour'] ?? '')),
-    ]);
-
-    return [
-        'ok' => true,
-        'id' => (int) $db->lastInsertId(),
-        'montant' => 0,
-        'message' => 'Réservation enregistrée (montant : 0 Ar).',
-    ];
-}
-
 // mi verifier format ana date + tena misy (ex: 2026-02-30 )
 function analyser_date_iso(string $texte): ?DateTimeImmutable
 {
@@ -77,7 +51,7 @@ function couverts_reserves_jour(PDO $db, string $date): int
     return (int) ($row['total'] ?? 0);
 }
 
-// validation R1 -> R2 -> R3 -> R4 
+// validation R1 -> R2 -> R3 -> R4
 function valider_et_preparer_reservation(PDO $db, array $input): array
 {
     // R1 saisie (client, couverts, menu)
@@ -167,5 +141,60 @@ function valider_et_preparer_reservation(PDO $db, array $input): array
             'date_jour' => $dateJourStr,
             'ecart_jours' => $ecartJours,
         ],
+    ];
+}
+
+// kajy montant R5 -> R6 -> R7 (entiers fotsiny)
+function calculer_montant_reservation(int $couverts, int $nbJours, int $prixCouvert, int $ecartJours): int
+{
+    $repas = $couverts * $nbJours;
+    $montant = $repas * $prixCouvert;
+
+    // R5 : +10% raha 2 ka hatramin'ny 4 andro ny elanelana
+    if ($ecartJours >= 2 && $ecartJours <= 4) {
+        $montant = $montant + intdiv($montant * 10, 100);
+    }
+
+    // R6 : -10% raha >= 100 repas (aorian'ny R5)
+    if ($repas >= 100) {
+        $montant = $montant - intdiv($montant * 10, 100);
+    }
+
+    // R7 : arrondi ambony (centaine superieure)
+    $montant = intdiv($montant + 99, 100) * 100;
+
+    return $montant;
+}
+
+// insert reservation miaraka amin'ny montant
+function creer_reservation(PDO $db, array $input): array
+{
+    $check = valider_et_preparer_reservation($db, $input);
+    if (!$check['ok']) {
+        return $check;
+    }
+
+    $d = $check['donnees'];
+    $montant = calculer_montant_reservation($d['couverts'], $d['nb_jours'], $d['prix_menu'], $d['ecart_jours']);
+
+    $sql = 'INSERT INTO reservations (client, menu, couverts, date_debut, date_fin, montant, statut, date_reservation)
+            VALUES (:client, :menu, :couverts, :date_debut, :date_fin, :montant, :statut, :date_reservation)';
+    $stmt = $db->prepare($sql);
+    $stmt->execute([
+        ':client' => $d['client'],
+        ':menu' => $d['menu'],
+        ':couverts' => $d['couverts'],
+        ':date_debut' => $d['date_debut'],
+        ':date_fin' => $d['date_fin'],
+        ':montant' => $montant,
+        ':statut' => 'confirmee',
+        ':date_reservation' => $d['date_jour'],
+    ]);
+
+    return [
+        'ok' => true,
+        'id' => (int) $db->lastInsertId(),
+        'montant' => $montant,
+        'message' => 'Réservation enregistrée (montant : ' . $montant . ' Ar).',
     ];
 }
