@@ -43,7 +43,7 @@ function creer_reservation(PDO $db, array $input): array
     ];
 }
 
-// mi verifier format ana date
+// mi verifier format ana date + tena misy (ex: 2026-02-30 )
 function analyser_date_iso(string $texte): ?DateTimeImmutable
 {
     if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $texte) !== 1) {
@@ -58,10 +58,29 @@ function analyser_date_iso(string $texte): ?DateTimeImmutable
     return $dt;
 }
 
-// validation R1 sy R2
+// R4 : manisa couverts confirmes isan-andro (annulee tsy isaina)
+function couverts_reserves_jour(PDO $db, string $date): int
+{
+    $stmt = $db->prepare(
+        'SELECT COALESCE(SUM(couverts), 0) AS total
+         FROM reservations
+         WHERE statut = :statut
+           AND date_debut <= :date_jour
+           AND date_fin >= :date_jour'
+    );
+    $stmt->execute([
+        ':statut' => 'confirmee',
+        ':date_jour' => $date,
+    ]);
+    $row = $stmt->fetch(PDO::FETCH_ASSOC);
+
+    return (int) ($row['total'] ?? 0);
+}
+
+// validation R1 -> R2 -> R3 -> R4 
 function valider_et_preparer_reservation(PDO $db, array $input): array
 {
-    // R1 saisie
+    // R1 saisie (client, couverts, menu)
     $client = trim((string) ($input['client'] ?? ''));
     $lenClient = function_exists('mb_strlen') ? mb_strlen($client, 'UTF-8') : strlen($client);
     if ($lenClient < 1 || $lenClient > 40) {
@@ -85,7 +104,7 @@ function valider_et_preparer_reservation(PDO $db, array $input): array
         return ['ok' => false, 'erreur' => 'R1 : menu inconnu.'];
     }
 
-    // R2 date
+    // R2 date (format, ordre, max 5 jours)
     $dateDebutStr = trim((string) ($input['date_debut'] ?? ''));
     $dateFinStr = trim((string) ($input['date_fin'] ?? ''));
 
@@ -99,11 +118,41 @@ function valider_et_preparer_reservation(PDO $db, array $input): array
         return ['ok' => false, 'erreur' => 'R2 : la date de fin ne peut pas être avant la date de début.'];
     }
 
-    // duree en jours
+    // duree en jours (premier et dernier jour compris)
     $nbJours = intdiv((int) $debut->diff($fin)->format('%a'), 1) + 1;
     if ($nbJours > 5) {
         return ['ok' => false, 'erreur' => 'R2 : la durée maximale est de 5 jours.'];
     }
+
+    // R3 delai : farafahakeliny +2 jours aorian'ny date_jour
+    $dateJourStr = trim((string) ($input['date_jour'] ?? ''));
+    $dateJour = analyser_date_iso($dateJourStr);
+    if ($dateJour === null) {
+        return ['ok' => false, 'erreur' => 'R3 : date du jour invalide (format attendu AAAA-MM-JJ).'];
+    }
+
+    $dateMinDebut = $dateJour->modify('+2 days');
+    if ($debut < $dateMinDebut) {
+        return ['ok' => false, 'erreur' => 'R3 : le premier jour doit être au moins 2 jours après la date du jour.'];
+    }
+
+    // R4 disponibilite : max 120 couverts / jour
+    $capaciteMax = 120;
+    $courant = $debut;
+    while ($courant <= $fin) {
+        $jourStr = $courant->format('Y-m-d');
+        $dejaReserves = couverts_reserves_jour($db, $jourStr);
+        if (($dejaReserves + $couverts) > $capaciteMax) {
+            return [
+                'ok' => false,
+                'erreur' => "R4 : capacité dépassée le {$jourStr} ({$dejaReserves} déjà réservés + {$couverts} > {$capaciteMax}).",
+            ];
+        }
+        $courant = $courant->modify('+1 day');
+    }
+
+    // ecart en jours (ho an'ny R5 niveau 2)
+    $ecartJours = (int) $dateJour->diff($debut)->format('%r%a');
 
     return [
         'ok' => true,
@@ -115,6 +164,8 @@ function valider_et_preparer_reservation(PDO $db, array $input): array
             'date_debut' => $dateDebutStr,
             'date_fin' => $dateFinStr,
             'nb_jours' => $nbJours,
+            'date_jour' => $dateJourStr,
+            'ecart_jours' => $ecartJours,
         ],
     ];
 }
