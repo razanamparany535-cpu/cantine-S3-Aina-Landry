@@ -1,23 +1,27 @@
 <?php
+
 declare(strict_types=1);
 
-// fonction select * anaty menu
+// Select * anaty menus / Liste tous les menus triés par code
 function lister_menus(PDO $db): array
 {
     $stmt = $db->prepare('SELECT code, libelle, prix FROM menus ORDER BY code');
     $stmt->execute();
+
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
-// fonction select * anaty reservation
+// Select * anaty reservations / Liste toutes les réservations
 function lister_reservations(PDO $db): array
 {
-    $stmt = $db->prepare('SELECT * FROM reservations ORDER BY id DESC');
+    $stmt = $db->prepare('SELECT * FROM reservations ORDER BY date_debut, id');
     $stmt->execute();
+
     return $stmt->fetchAll(PDO::FETCH_ASSOC);
 }
 
-// mi verifier format ana date + tena misy (ex: 2026-02-30 )
+// Mi-verifier format date AAAA-MM-JJ + tena misy (ex: 2026-02-30 nolavina)
+// Vérifie qu'une date ISO est au bon format et existe réellement
 function analyser_date_iso(string $texte): ?DateTimeImmutable
 {
     if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $texte) !== 1) {
@@ -32,7 +36,8 @@ function analyser_date_iso(string $texte): ?DateTimeImmutable
     return $dt;
 }
 
-// R4 : manisa couverts confirmes isan-andro (annulee tsy isaina)
+// R4 : manisa couverts confirmés isan-andro (annulee tsy isaina)
+// Compte les couverts confirmés pour un jour donné (hors réservations annulées)
 function couverts_reserves_jour(PDO $db, string $date): int
 {
     $stmt = $db->prepare(
@@ -51,10 +56,11 @@ function couverts_reserves_jour(PDO $db, string $date): int
     return (int) ($row['total'] ?? 0);
 }
 
-// validation R1 -> R2 -> R3 -> R4
+// Validation R1 -> R2 -> R3 -> R4 (araky ny filaharany / dans l'ordre exact)
 function valider_et_preparer_reservation(PDO $db, array $input): array
 {
-    // R1 saisie (client, couverts, menu)
+    // R1 : anarana client (1..40), couverts (1..50), menu misy
+    // Nom 1 à 40 caractères, couverts entier 1 à 50, menu existant
     $client = trim((string) ($input['client'] ?? ''));
     $lenClient = function_exists('mb_strlen') ? mb_strlen($client, 'UTF-8') : strlen($client);
     if ($lenClient < 1 || $lenClient > 40) {
@@ -62,7 +68,7 @@ function valider_et_preparer_reservation(PDO $db, array $input): array
     }
 
     $couvertsRaw = trim((string) ($input['couverts'] ?? ''));
-    if (preg_match('/^\d+$/', $couvertsRaw) !== 1) {
+    if (preg_match('/^[0-9]{1,3}$/D', $couvertsRaw) !== 1) {
         return ['ok' => false, 'erreur' => 'R1 : le nombre de couverts doit être un entier entre 1 et 50.'];
     }
     $couverts = (int) $couvertsRaw;
@@ -78,7 +84,8 @@ function valider_et_preparer_reservation(PDO $db, array $input): array
         return ['ok' => false, 'erreur' => 'R1 : menu inconnu.'];
     }
 
-    // R2 date (format, ordre, max 5 jours)
+    // R2 : format date, date_fin >= date_debut, max 5 jours
+    // Dates valides, fin >= début, durée maximale de 5 jours
     $dateDebutStr = trim((string) ($input['date_debut'] ?? ''));
     $dateFinStr = trim((string) ($input['date_fin'] ?? ''));
 
@@ -92,13 +99,13 @@ function valider_et_preparer_reservation(PDO $db, array $input): array
         return ['ok' => false, 'erreur' => 'R2 : la date de fin ne peut pas être avant la date de début.'];
     }
 
-    // duree en jours (premier et dernier jour compris)
-    $nbJours = intdiv((int) $debut->diff($fin)->format('%a'), 1) + 1;
+    $nbJours = (int) $debut->diff($fin)->format('%a') + 1;
     if ($nbJours > 5) {
         return ['ok' => false, 'erreur' => 'R2 : la durée maximale est de 5 jours.'];
     }
 
-    // R3 delai : farafahakeliny +2 jours aorian'ny date_jour
+    // R3 : délai minimum +2 jours aorian'ny date_jour
+    // Le premier jour doit être au moins 2 jours après la date du jour
     $dateJourStr = trim((string) ($input['date_jour'] ?? ''));
     $dateJour = analyser_date_iso($dateJourStr);
     if ($dateJour === null) {
@@ -110,10 +117,10 @@ function valider_et_preparer_reservation(PDO $db, array $input): array
         return ['ok' => false, 'erreur' => 'R3 : le premier jour doit être au moins 2 jours après la date du jour.'];
     }
 
-    // R4 disponibilite : max 120 couverts / jour
+    // R4 : disponibilité max 120 couverts / jour (isan-andro)
+    // Vérifie la capacité maximale de 120 couverts sur chaque jour
     $capaciteMax = 120;
-    $courant = $debut;
-    while ($courant <= $fin) {
+    for ($courant = $debut; $courant <= $fin; $courant = $courant->modify('+1 day')) {
         $jourStr = $courant->format('Y-m-d');
         $dejaReserves = couverts_reserves_jour($db, $jourStr);
         if (($dejaReserves + $couverts) > $capaciteMax) {
@@ -122,10 +129,9 @@ function valider_et_preparer_reservation(PDO $db, array $input): array
                 'erreur' => "R4 : capacité dépassée le {$jourStr} ({$dejaReserves} déjà réservés + {$couverts} > {$capaciteMax}).",
             ];
         }
-        $courant = $courant->modify('+1 day');
     }
 
-    // ecart en jours (ho an'ny R5 niveau 2)
+    // Elanelana andro (ho an'ny R5) / Écart en jours (pour la règle R5)
     $ecartJours = (int) $dateJour->diff($debut)->format('%r%a');
 
     return [
@@ -144,29 +150,30 @@ function valider_et_preparer_reservation(PDO $db, array $input): array
     ];
 }
 
-// kajy montant R5 -> R6 -> R7 (entiers fotsiny)
+// Kajy montant R5 -> R6 -> R7 (entiers fotsiny / calculs en entiers uniquement)
 function calculer_montant_reservation(int $couverts, int $nbJours, int $prixCouvert, int $ecartJours): int
 {
     $repas = $couverts * $nbJours;
     $montant = $repas * $prixCouvert;
 
     // R5 : +10% raha 2 ka hatramin'ny 4 andro ny elanelana
+    // Majoration +10% si écart entre 2 et 4 jours inclus
     if ($ecartJours >= 2 && $ecartJours <= 4) {
-        $montant = $montant + intdiv($montant * 10, 100);
+        $montant += intdiv($montant * 10, 100);
     }
 
     // R6 : -10% raha >= 100 repas (aorian'ny R5)
+    // Remise -10% si au moins 100 repas (appliquée après R5)
     if ($repas >= 100) {
-        $montant = $montant - intdiv($montant * 10, 100);
+        $montant -= intdiv($montant * 10, 100);
     }
 
-    // R7 : arrondi ambony (centaine superieure)
-    $montant = intdiv($montant + 99, 100) * 100;
-
-    return $montant;
+    // R7 : arrondi ambony (centaine supérieure)
+    return intdiv($montant + 99, 100) * 100;
 }
 
-// insert reservation miaraka amin'ny montant
+// Insert reservation miaraka amin'ny montant (requête préparée)
+// Enregistre la réservation avec son montant calculé
 function creer_reservation(PDO $db, array $input): array
 {
     $check = valider_et_preparer_reservation($db, $input);
@@ -175,7 +182,12 @@ function creer_reservation(PDO $db, array $input): array
     }
 
     $d = $check['donnees'];
-    $montant = calculer_montant_reservation($d['couverts'], $d['nb_jours'], $d['prix_menu'], $d['ecart_jours']);
+    $montant = calculer_montant_reservation(
+        $d['couverts'],
+        $d['nb_jours'],
+        $d['prix_menu'],
+        $d['ecart_jours']
+    );
 
     $sql = 'INSERT INTO reservations (client, menu, couverts, date_debut, date_fin, montant, statut, date_reservation)
             VALUES (:client, :menu, :couverts, :date_debut, :date_fin, :montant, :statut, :date_reservation)';
@@ -191,78 +203,83 @@ function creer_reservation(PDO $db, array $input): array
         ':date_reservation' => $d['date_jour'],
     ]);
 
+    $id = (int) $db->lastInsertId();
+
     return [
         'ok' => true,
-        'id' => (int) $db->lastInsertId(),
+        'id' => $id,
         'montant' => $montant,
-        'message' => 'Réservation enregistrée (montant : ' . $montant . ' Ar).',
+        'message' => "Réservation n° {$id} enregistrée pour {$d['client']} ({$d['couverts']} couverts/jour du {$d['date_debut']} au {$d['date_fin']}, montant : {$montant} Ar).",
     ];
-    // R8 : fanafoanana reservation + calcul ana  remboursement (tsy fafana ny ligne)
-    function annuler_reservation(PDO $db, int $id, string $dateJour): array
-    {
-        // verifier date_jour (format AAAA-MM-JJ)
-        $jour = analyser_date_iso(trim($dateJour));
-        if ($jour === null) {
-            return ['ok' => false, 'erreur' => 'R8 : date du jour invalide (format attendu AAAA-MM-JJ).'];
-        }
+}
 
-        // mitady reservation (requete preparee)
-        $stmt = $db->prepare('SELECT id, date_debut, montant, statut FROM reservations WHERE id = :id');
-        $stmt->execute([':id' => $id]);
-        $resa = $stmt->fetch(PDO::FETCH_ASSOC);
+// R8 : fanafoanana reservation + kajy remboursement (tsy fafana ny ligne)
+// Annule une réservation par UPDATE (conserve la ligne et le montant initial)
+function annuler_reservation(PDO $db, int $id, string $dateJour): array
+{
+    // Verifier date_jour / Vérifie la date du jour
+    $jour = analyser_date_iso(trim($dateJour));
+    if ($jour === null) {
+        return ['ok' => false, 'erreur' => 'R8 : date du jour invalide (format attendu AAAA-MM-JJ).'];
+    }
 
-        if ($resa === false) {
-            return ['ok' => false, 'erreur' => 'R8 : réservation inconnue.'];
-        }
+    // Mitady reservation / Recherche la réservation par ID
+    $stmt = $db->prepare('SELECT id, date_debut, montant, statut FROM reservations WHERE id = :id');
+    $stmt->execute([':id' => $id]);
+    $resa = $stmt->fetch(PDO::FETCH_ASSOC);
 
-        if ($resa['statut'] === 'annulee') {
-            return ['ok' => false, 'erreur' => 'R8 : cette réservation est déjà annulée.'];
-        }
+    if ($resa === false) {
+        return ['ok' => false, 'erreur' => 'R8 : réservation inconnue.'];
+    }
 
-        $debut = analyser_date_iso((string) $resa['date_debut']);
-        if ($debut === null) {
-            return ['ok' => false, 'erreur' => 'R8 : date de début invalide sur la réservation.'];
-        }
+    if ($resa['statut'] === 'annulee') {
+        return ['ok' => false, 'erreur' => 'R8 : cette réservation est déjà annulée.'];
+    }
 
-        // ecart en jours entre date_jour et date_debut (negatif raha efa nanomboka)
-        $ecart = (int) $jour->diff($debut)->format('%r%a');
-        if ($ecart < 0) {
-            return ['ok' => false, 'erreur' => 'R8 : impossible d\'annuler une réservation déjà commencée.'];
-        }
+    $debut = analyser_date_iso((string) $resa['date_debut']);
+    if ($debut === null) {
+        return ['ok' => false, 'erreur' => 'R8 : date de début invalide sur la réservation.'];
+    }
 
-        // paliers de remboursement (entiers fotsiny)
-        $pourcentage = 0;
-        if ($ecart >= 7) {
-            $pourcentage = 100;
-        } elseif ($ecart >= 3) {
-            $pourcentage = 50;
-        }
+    // Elanelana andro (negatif raha efa nanomboka) / Écart négatif si déjà commencée
+    $ecart = (int) $jour->diff($debut)->format('%r%a');
+    if ($ecart < 0) {
+        return ['ok' => false, 'erreur' => 'R8 : impossible d\'annuler une réservation déjà commencée.'];
+    }
 
-        $montant = (int) $resa['montant'];
-        $remboursement = intdiv($montant * $pourcentage, 100);
-        $dateAnnulation = $jour->format('Y-m-d');
+    // Paliers de remboursement (entiers fotsiny / en entiers uniquement)
+    $pourcentage = 0;
+    if ($ecart >= 7) {
+        $pourcentage = 100;
+    } elseif ($ecart >= 3) {
+        $pourcentage = 50;
+    }
 
-        // UPDATE fotsiny : tazomina ny montant, tsy fafana ny ligne
-        $upd = $db->prepare(
-            'UPDATE reservations
+    $montant = (int) $resa['montant'];
+    $remboursement = intdiv($montant * $pourcentage, 100);
+    $dateAnnulation = $jour->format('Y-m-d');
+
+    // UPDATE fotsiny : tazonina ny montant, tsy fafana ny ligne
+
+    $upd = $db->prepare(
+        'UPDATE reservations
          SET statut = :statut,
              date_annulation = :date_annulation,
              remboursement = :remboursement
          WHERE id = :id'
-        );
-        $upd->execute([
-            ':statut' => 'annulee',
-            ':date_annulation' => $dateAnnulation,
-            ':remboursement' => $remboursement,
-            ':id' => $id,
-        ]);
+    );
+    $upd->execute([
+        ':statut' => 'annulee',
+        ':date_annulation' => $dateAnnulation,
+        ':remboursement' => $remboursement,
+        ':id' => $id,
+    ]);
 
-        return [
-            'ok' => true,
-            'id' => $id,
-            'pourcentage' => $pourcentage,
-            'remboursement' => $remboursement,
-            'message' => "Réservation annulée (remboursement : {$remboursement} Ar, {$pourcentage} %). ",
-        ];
-    }
+    return [
+        'ok' => true,
+        'id' => $id,
+        'pourcentage' => $pourcentage,
+        'remboursement' => $remboursement,
+        'message' => "Réservation n° {$id} annulée (remboursement : {$remboursement} Ar, {$pourcentage} %).",
+    ];
 }
